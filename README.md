@@ -75,7 +75,7 @@ Com o servidor rodando (`pnpm dev`), em outro terminal:
 ```sh
 pnpm test              # os dois conjuntos
 pnpm test:integracao   # login, abastecimentos e permissões (22 verificações)
-pnpm test:oficina      # estoque, planejamento, entregas e concorrência (28 verificações)
+pnpm test:oficina      # estoque, planejamento, entregas e concorrência e ordens de serviço (45 verificações)
 ```
 
 `pnpm test:unit` roda sem servidor e sem banco: saldo do tanque e recálculo da média ao cancelar um abastecimento (`tests/unit/`).

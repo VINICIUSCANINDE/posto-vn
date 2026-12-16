@@ -1,20 +1,21 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Car, CheckCircle2, ClipboardList, Download, Package, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Car, CheckCircle2, ClipboardList, Download, Package, Plus, RefreshCw, Trash2, Undo2, Wrench, X } from 'lucide-react';
 import { Card, Counter } from '../components/brand';
 import { Dialog } from '../components/dialog';
 import { InlineSearchSelect, Input, SearchInput, SearchSelect, Select } from '../components/form';
 import { Toolbar } from '../components/toolbar';
 import { collectErrors, dateBR, request, today, type Row, focusField } from './request';
 
-type Action = 'part' | 'in' | 'plan' | 'out' | 'return';
-type Tab = 'stock' | 'movements' | 'plans' | 'received';
+type Action = 'part' | 'in' | 'plan' | 'out' | 'return' | 'order';
+type Tab = 'stock' | 'orders' | 'movements' | 'plans' | 'received';
 
 const qty = (units: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 }).format((units || 0) / 1000);
-const ACTION_TITLES: Record<Action, string> = { part: 'Cadastrar peça', in: 'Registrar entrada de peças', plan: 'Planejar uso no veículo', out: 'Registrar entrega / saída', return: 'Devolver sobra ao estoque' };
+const ACTION_TITLES: Record<Action, string> = { part: 'Cadastrar peça', in: 'Registrar entrada de peças', plan: 'Planejar uso no veículo', out: 'Registrar entrega / saída', return: 'Devolver sobra ao estoque', order: 'Abrir ordem de serviço' };
 const TABS: { id: Tab; label: string; title: string; description: string }[] = [
   { id: 'stock', label: 'Estoque', title: 'Estoque de peças', description: 'Saldos atualizados a cada entrada e saída registrada.' },
+  { id: 'orders', label: 'Ordens de serviço', title: 'Ordens de serviço', description: 'Abra uma ordem quando o veículo chegar e lance nela as peças que ele for recebendo.' },
   { id: 'movements', label: 'Entradas e saídas', title: 'Entradas e saídas', description: 'Entradas, saídas e devoluções de sobra ao estoque.' },
   { id: 'plans', label: 'Uso previsto', title: 'Peças previstas por veículo', description: 'O planejamento não retira nem reserva peças. A baixa acontece na entrega.' },
   { id: 'received', label: 'Veículos atendidos', title: 'Peças recebidas pelos veículos', description: 'O que cada veículo recebeu, o que voltou como sobra e o que foi realmente usado.' },
@@ -32,11 +33,16 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState<Row | null>(null);
+  const [closing, setClosing] = useState<Row | null>(null);
   const lock = useRef(false);
 
   const rows = (kind: string) => data.filter((x) => x.kind === `workshop_${kind}`);
   // Peças excluídas saem do estoque e das seleções; o histórico continua com os dados gravados em cada movimento.
   const parts = rows('part').filter((x) => !x.deleted), plans = rows('plan'), ins = rows('in'), outs = rows('out'), returns = rows('return');
+  // Abertas primeiro; dentro de cada grupo, a mais recente no topo.
+  const orders = rows('order').sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || b.number - a.number);
+  const openOrderOf = (vehicleId?: string) => orders.find((x) => x.vehicleId === vehicleId && x.status === 'open');
+  const orderParts = (orderId: string) => outs.filter((x) => x.orderId === orderId).sort((a, b) => a.created.localeCompare(b.created));
   // Quanto de cada saída já voltou ao estoque; o que sobra pode ser devolvido.
   const returnedOf = (outId: string) => returns.filter((x) => x.outId === outId).reduce((sum, x) => sum + x.quantityUnits, 0);
   const returnable = (o: Row) => o.quantityUnits - returnedOf(o.id);
@@ -48,20 +54,27 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
   const movements: Row[] = [...ins.map((x): Row => ({ ...x, direction: 'in' })), ...outs.map((x): Row => ({ ...x, direction: 'out' })), ...returns.map((x): Row => ({ ...x, direction: 'return' }))].sort((a, b) => b.created.localeCompare(a.created));
   const q = query.trim().toLowerCase();
   const matches = (x: Row) => `${x.name || x.part || ''} ${x.code || ''} ${x.plate || ''} ${x.vehicle || ''} ${x.institution || ''} ${x.receiver || ''} ${x.returnedBy || ''}`.toLowerCase().includes(q) && (!vehicleFilter || x.vehicleId === vehicleFilter);
+  const orderMatches = (x: Row) => (!vehicleFilter || x.vehicleId === vehicleFilter)
+    && `OS ${x.number} ${x.plate} ${x.vehicle} ${x.institution} ${x.problem} ${orderParts(x.id).map((p) => `${p.part} ${p.code} ${p.receiver}`).join(' ')}`.toLowerCase().includes(q);
+  const shownOrders = orders.filter(orderMatches);
   const openPlans = plans.filter((x) => x.remainingUnits > 0);
   const pendingPlates = (partId: string) => Array.from(new Set(plans.filter((p) => p.partId === partId && p.remainingUnits > 0).map((p) => p.plate)));
   const partPlans = plans.filter((x) => x.partId === form.partId && x.vehicleId === form.vehicleId && x.remainingUnits > 0);
+  const formOrder = orders.find((x) => x.id === form.orderId);
+  const destinationOrder = openOrderOf(form.vehicleId);
   const current = TABS.find((t) => t.id === tab)!;
 
   function open(kind: Action, initial: Row = {}) {
-    setForm({ date: today(), unit: 'un', minimum: '0', ...initial });
+    setForm({ date: today(), unit: 'un', minimum: '0', ...(kind === 'out' ? { orderId: openOrderOf(initial.vehicleId)?.id ?? '' } : {}), ...initial });
     setErrors({});
     setError('');
     setNotice('');
     setAction(kind);
   }
   function change(key: string, value: string) {
-    setForm((f) => ({ ...f, [key]: value, ...(key === 'partId' || key === 'vehicleId' ? { planId: '' } : {}) }));
+    setForm((f) => ({ ...f, [key]: value, ...(key === 'partId' || key === 'vehicleId' ? { planId: '' } : {}),
+      // Veículo com ordem aberta: a peça já entra nela, e a pessoa pode desfazer o vínculo no formulário.
+      ...(key === 'vehicleId' && action === 'out' ? { orderId: openOrderOf(value)?.id ?? '' } : {}) }));
     setError('');
     if (errors[key]) setErrors((prev) => { const next = { ...prev }; delete next[key]; return next; });
   }
@@ -78,8 +91,10 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
     setBusy(true);
     setError('');
     try {
-      await request('/api/workshop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, values: form }) }, 15000);
-      setNotice(action === 'return' ? `Devolução registrada: ${form.quantity} ${returningOut?.unit ?? ''} de ${returningOut?.part ?? 'peça'} voltaram ao estoque.`
+      const saved = await request('/api/workshop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, values: form }) }, 15000);
+      setNotice(action === 'order' ? `OS ${saved.number} aberta para a placa ${destination?.plate}. Agora lance as peças nela.`
+        : action === 'out' && formOrder ? `Peça lançada na OS ${formOrder.number}, placa ${destination?.plate}. Estoque atualizado.`
+        : action === 'return' ? `Devolução registrada: ${form.quantity} ${returningOut?.unit ?? ''} de ${returningOut?.part ?? 'peça'} voltaram ao estoque.`
         : action === 'out' ? `Saída registrada para a placa ${destination?.plate}. Estoque e recebimento atualizados.`
         : action === 'in' ? 'Entrada registrada. Estoque atualizado.'
         : action === 'plan' ? `Uso previsto registrado para a placa ${destination?.plate}. Nenhuma peça saiu do estoque.`
@@ -114,13 +129,35 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
     }
   }
 
+  async function closeOrder(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!closing || lock.current) return;
+    const formEl = e.currentTarget;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await request('/api/workshop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'closeOrder', values: { orderId: closing.id } }) }, 15000);
+      setNotice(`OS ${closing.number} da placa ${closing.plate} concluída.`);
+      formEl.closest('dialog')?.close();
+      await onRefresh();
+    } catch (err) {
+      setError((err as Error).message || 'Não foi possível concluir. Tente novamente.');
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+
   function download() {
-    const list = tab === 'stock' ? parts.filter(matches) : tab === 'plans' ? plans.filter(matches) : tab === 'received' ? outs.filter(matches) : movements.filter(matches);
-    const header = tab === 'stock' ? ['Código', 'Peça', 'Unidade', 'Saldo', 'Mínimo', 'Placas com uso previsto']
+    const list = tab === 'orders' ? shownOrders : tab === 'stock' ? parts.filter(matches) : tab === 'plans' ? plans.filter(matches) : tab === 'received' ? outs.filter(matches) : movements.filter(matches);
+    const header = tab === 'orders' ? ['OS', 'Situação', 'Entrada', 'Conclusão', 'Placa', 'Veículo', 'Instituição', 'Defeito ou serviço', 'Peças usadas', 'Observação']
+      : tab === 'stock' ? ['Código', 'Peça', 'Unidade', 'Saldo', 'Mínimo', 'Placas com uso previsto']
       : tab === 'plans' ? ['Placa de destino', 'Veículo', 'Peça', 'Previsto', 'Entregue', 'Pendente', 'Data prevista']
       : tab === 'received' ? ['Data', 'Placa de destino', 'Veículo', 'Peça', 'Entregue', 'Devolvido', 'Usado', 'Recebedor', 'Instituição']
       : ['Data', 'Movimento', 'Peça', 'Quantidade', 'Placa de destino', 'Veículo de destino', 'Fornecedor / recebedor / quem devolveu', 'Documento'];
-    const body = list.map((x) => tab === 'stock' ? [x.code, x.name, x.unit, qty(x.balanceUnits), qty(x.minimumUnits), pendingPlates(x.id).join(', ')]
+    const body = list.map((x) => tab === 'orders' ? [x.number, x.status === 'open' ? 'Aberta' : 'Concluída', x.date, x.closedDate || '', x.plate, x.vehicle, x.institution, x.problem, orderParts(x.id).filter((p) => returnable(p) > 0).map((p) => `${qty(returnable(p))} ${p.unit} ${p.part}`).join(', '), x.note]
+      : tab === 'stock' ? [x.code, x.name, x.unit, qty(x.balanceUnits), qty(x.minimumUnits), pendingPlates(x.id).join(', ')]
       : tab === 'plans' ? [x.plate, x.vehicle, x.part, qty(x.quantityUnits), qty(x.quantityUnits - x.remainingUnits), qty(x.remainingUnits), x.date]
       : tab === 'received' ? [x.date, x.plate, x.vehicle, x.part, `${qty(x.quantityUnits)} ${x.unit}`, `${qty(returnedOf(x.id))} ${x.unit}`, `${qty(returnable(x))} ${x.unit}`, x.receiver, x.institution]
       : [x.date, x.direction === 'in' ? 'Entrada' : x.direction === 'return' ? 'Devolução' : 'Saída', x.part, `${x.direction === 'out' ? '-' : ''}${qty(x.quantityUnits)} ${x.unit}`, x.plate || '', x.vehicle || '', x.supplier || x.receiver || x.returnedBy || '', x.document || '']);
@@ -184,7 +221,10 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
       <Card className="panel" role="tabpanel" aria-label={current.title}>
         <div className="panel-head">
           <div><h2>{current.title}</h2><p>{current.description}</p></div>
-          <button className="btn btn-sm" onClick={download}><Download size={14} aria-hidden="true" /> Exportar</button>
+          <div className="row-actions">
+            {tab === 'orders' && <button className="btn btn-sm btn-primary" onClick={() => open('order')}><Plus size={14} aria-hidden="true" /> Abrir ordem de serviço</button>}
+            <button className="btn btn-sm" onClick={download}><Download size={14} aria-hidden="true" /> Exportar</button>
+          </div>
         </div>
 
         {tab === 'stock' && (parts.filter(matches).length ? (
@@ -211,6 +251,41 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
             </table>
           </div>
         ) : emptyState(Package, q ? 'Nenhuma peça encontrada' : 'Comece cadastrando as peças', 'Depois registre as entradas para formar o estoque inicial.', q ? undefined : { label: 'Cadastrar peça', action: 'part' }))}
+
+        {tab === 'orders' && (shownOrders.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th scope="col">Ordem</th><th scope="col">Veículo</th><th scope="col">Defeito ou serviço</th><th scope="col">Peças usadas</th><th scope="col">Situação</th><th scope="col"><span className="sr-only">Ações</span></th></tr></thead>
+              <tbody>
+                {shownOrders.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="Ordem" className="strong">OS {o.number}<small>Entrou em {dateBR(o.date)}</small></td>
+                    <td data-label="Veículo"><span className="plate">{o.plate}</span><small>{o.vehicle} · {o.institution}</small></td>
+                    <td data-label="Defeito ou serviço">{o.problem}{o.note && <small>{o.note}</small>}</td>
+                    <td data-label="Peças usadas">
+                      {orderParts(o.id).length ? (
+                        <ul className="order-parts">
+                          {orderParts(o.id).map((p) => (
+                            <li key={p.id}>{qty(returnable(p))} {p.unit} · {p.part}{returnedOf(p.id) > 0 && <small>{qty(returnedOf(p.id))} {p.unit} voltaram ao estoque</small>}</li>
+                          ))}
+                        </ul>
+                      ) : 'Nenhuma peça lançada'}
+                    </td>
+                    <td data-label="Situação"><span className={o.status === 'open' ? 'tag tag-warn' : 'tag'}>{o.status === 'open' ? 'Aberta' : 'Concluída'}</span>{o.closedDate && <small>Em {dateBR(o.closedDate)} por {o.closedBy}</small>}</td>
+                    <td className="row-action">
+                      {o.status === 'open' && (
+                        <span className="row-actions">
+                          <button className="btn btn-sm" onClick={() => open('out', { vehicleId: o.vehicleId, orderId: o.id, fromOrder: true })} aria-label={`Lançar peça na OS ${o.number}`}><Plus size={14} aria-hidden="true" /> Lançar peça</button>
+                          <button className="btn btn-sm" onClick={() => { setError(''); setNotice(''); setClosing(o); }} aria-label={`Concluir OS ${o.number}`}><CheckCircle2 size={14} aria-hidden="true" /> Concluir</button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : emptyState(Wrench, q || vehicleFilter ? 'Nenhuma ordem de serviço encontrada' : 'Nenhuma ordem de serviço aberta', 'Quando um veículo chegar para conserto, abra a ordem pela placa e lance as peças nela.', q || vehicleFilter ? undefined : { label: 'Abrir ordem de serviço', action: 'order' }))}
 
         {tab === 'plans' && (plans.filter(matches).length ? (
           <div className="table-wrap">
@@ -246,7 +321,7 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
                     <td data-label="Entregue" className="num">{qty(p.quantityUnits)} {p.unit}</td>
                     <td data-label="Devolvido" className="num">{returnedOf(p.id) ? `${qty(returnedOf(p.id))} ${p.unit}` : '—'}</td>
                     <td data-label="Usado" className="num strong">{qty(returnable(p))} {p.unit}</td>
-                    <td data-label="Entrega">{dateBR(p.date)}<small>{p.responsible}</small></td>
+                    <td data-label="Entrega">{dateBR(p.date)}<small>{p.orderNumber ? `OS ${p.orderNumber} · ` : ''}{p.responsible}</small></td>
                     <td data-label="Quem recebeu">{p.receiver}{p.note && <small>{p.note}</small>}</td>
                     <td className="row-action">{returnable(p) > 0 && <button className="btn btn-sm" onClick={() => open('return', { outId: p.id })}><Undo2 size={14} aria-hidden="true" /> Devolver sobra</button>}</td>
                   </tr>
@@ -295,8 +370,27 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
         </Dialog>
       )}
 
+      {closing && (
+        <Dialog title={`Concluir a OS ${closing.number}?`} onClose={() => setClosing(null)} busy={busy}>
+          <form onSubmit={closeOrder}>
+            <div className="form-grid">
+              <div className="form-summary field-full">
+                <span>{closing.problem}<br /><small>{closing.vehicle} · {orderParts(closing.id).length === 1 ? '1 lançamento de peça' : `${orderParts(closing.id).length} lançamentos de peças`}</small></span>
+                <strong className="plate">{closing.plate}</strong>
+              </div>
+              <p className="hint field-full">Depois de concluída, a ordem não recebe mais peças e não pode ser reaberta. Se sobrar peça, ainda dá para devolver ao estoque.</p>
+            </div>
+            {error && <p role="alert" className="notice notice-error">{error}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={(e) => e.currentTarget.closest('dialog')?.close()} disabled={busy}>Voltar</button>
+              <button className="btn btn-primary" disabled={busy}>{busy ? <><RefreshCw className="spin" size={16} aria-hidden="true" /> Concluindo…</> : 'Concluir ordem'}</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
       {action && (
-        <Dialog title={ACTION_TITLES[action]} onClose={() => setAction(null)} busy={busy}>
+        <Dialog title={form.fromOrder && formOrder ? `Lançar peça na OS ${formOrder.number}` : ACTION_TITLES[action]} onClose={() => setAction(null)} busy={busy}>
           <form onSubmit={save} noValidate>
             <fieldset className="form-grid" disabled={busy}>
               {action === 'return' ? (
@@ -319,6 +413,20 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
                   <Input {...field('note')} label="Observação" maxLength={200} optional full />
                   <p className="hint field-full">A sobra volta para o estoque da peça. A saída original continua no histórico, com o que foi devolvido e o que foi realmente usado.</p>
                 </>
+              ) : action === 'order' ? (
+                <>
+                  <SearchSelect {...field('vehicleId')} label="Placa do veículo" options={vehicleOptions} placeholder="Digite a placa ou o modelo" full />
+                  {destination && (
+                    <div className="form-summary field-full">
+                      <span>{destination.name}<br /><small>{data.find((x) => x.kind === 'institution' && x.id === destination.institutionId)?.name}</small></span>
+                      <strong className="plate">{destination.plate}</strong>
+                    </div>
+                  )}
+                  {destinationOrder && <p className="notice notice-warn field-full">Este veículo já está com a OS {destinationOrder.number} aberta. Lance as peças nela ou conclua antes de abrir outra.</p>}
+                  <Input {...field('problem')} label="Defeito ou serviço" maxLength={200} full />
+                  <Input {...field('date')} label="Data de entrada na oficina" type="date" max={today()} />
+                  <Input {...field('note')} label="Observação" maxLength={200} optional />
+                </>
               ) : action === 'part' ? (
                 <>
                   <Input {...field('name')} label="Nome da peça" maxLength={200} full />
@@ -332,8 +440,8 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
                   <SearchSelect {...field('partId')} label="Peça" options={partOptions} placeholder="Digite o nome ou o código" full
                     hint={part ? `Estoque disponível: ${qty(part.balanceUnits)} ${part.unit}` : undefined} />
                   <Input {...field('quantity')} label={`Quantidade${part ? ` (${part.unit})` : ''}`} type="number" min={0.001} max={1000000} step={0.001} inputMode="decimal" />
-                  <Input {...field('date')} label={action === 'plan' ? 'Data prevista de uso' : 'Data da movimentação'} type="date" {...(action !== 'plan' ? { max: today() } : {})} />
-                  {action !== 'in' && (
+                  <Input {...field('date')} label={action === 'plan' ? 'Data prevista de uso' : 'Data da movimentação'} type="date" min={action === 'out' ? formOrder?.date : undefined} {...(action !== 'plan' ? { max: today() } : {})} />
+                  {action !== 'in' && !form.fromOrder && (
                     <SearchSelect {...field('vehicleId')} label="Placa do veículo de destino" options={vehicleOptions} placeholder="Digite a placa ou o modelo" full />
                   )}
                   {action !== 'in' && destination && (
@@ -351,6 +459,10 @@ export default function Workshop({ data, onRefresh, canDelete = false }: { data:
                   )}
                   {action === 'out' && (
                     <>
+                      {destinationOrder && !form.fromOrder && (
+                        <Select {...field('orderId')} label="Ordem de serviço" required={false} placeholder="Fora da ordem de serviço" full
+                          options={[{ value: destinationOrder.id, label: `OS ${destinationOrder.number} · ${destinationOrder.problem}` }]} />
+                      )}
                       <Input {...field('receiver')} label="Nome de quem recebeu" maxLength={200} />
                       <Select {...field('planId')} label="Vincular a um uso previsto" required={false} placeholder="Saída direta, sem planejamento"
                         options={partPlans.map((p) => ({ value: p.id, label: `${dateBR(p.date)} · pendente ${qty(p.remainingUnits)} ${p.unit}` }))} />

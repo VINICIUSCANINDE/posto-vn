@@ -56,9 +56,9 @@ try {
   check(r.status === 200 && r.data.user.role === 'admin', 'Administrador é reconhecido no servidor');
 
   const inst = await put('institution', { name: 'TESTE Instituição', document: '', contact: '' });
-  const vehicle = await put('vehicle', { name: 'TESTE Veículo', plate: 'TST1A23', institutionId: inst.id });
+  const vehicle = await put('vehicle', { name: 'TESTE Veículo', plate: 'TST1A23', institutionId: inst.id, kmPerLiter: 10 });
   const fuel = await put('fuel', { name: 'TESTE Gasolina', price: 6.25 });
-  check((await request({ kind: 'vehicle', values: { name: 'Duplicado', plate: 'TST1A23', institutionId: inst.id } })).status === 400, 'Placa duplicada é rejeitada');
+  check((await request({ kind: 'vehicle', values: { name: 'Duplicado', plate: 'TST1A23', institutionId: inst.id, kmPerLiter: 10 } })).status === 400, 'Placa duplicada é rejeitada');
 
   const fill = await put('fill', { vehicleId: vehicle.id, fuelId: fuel.id, date, liters: 40, km: 1000, driver: 'TESTE Motorista' });
   check(fill.totalCents === 25000 && fill.institution === inst.name, '40 litros a R$ 6,25 geram R$ 250,00 na instituição correta');

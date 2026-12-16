@@ -1,6 +1,6 @@
 # Controle de Transporte — implementação atual
 
-Sistema em Next.js 16 na Vercel, com banco Neon Postgres e login próprio (Better Auth). Instalação, TypeScript, compilação e os testes de integração (22 verificações) e da Oficina (28 verificações) passam localmente. Os fluxos de login por perfil, convite, recuperação de senha, lançamento em modal e selects foram verificados no navegador (Playwright) em desktop e celular.
+Sistema em Next.js 16 na Vercel, com banco Neon Postgres e login próprio (Better Auth). Instalação, TypeScript, compilação e os testes de integração (22 verificações) e da Oficina (45 verificações) passam localmente. Os fluxos de login por perfil, convite, recuperação de senha, lançamento em modal e selects foram verificados no navegador (Playwright) em desktop e celular.
 
 ## Funcionalidades
 
@@ -13,7 +13,7 @@ Sistema em Next.js 16 na Vercel, com banco Neon Postgres e login próprio (Bette
 - Abastecimentos com data, placa, instituição, motorista, litros, odômetro e preço vigente.
 - Preços e nomes preservados no histórico de abastecimentos.
 - Fechamento mensal por instituição, com exportação CSV e impressão em PDF pelo navegador.
-- Oficina: estoque de peças, entradas, uso previsto por veículo e entregas (`docs/03-modulo-oficina.md`).
+- Oficina: estoque de peças, entradas, uso previsto por veículo, entregas e ordens de serviço (`docs/03-modulo-oficina.md`).
 - Tanque da garagem: chegada de combustível e saldo por combustível, descontado a cada abastecimento.
 - Cancelamento de abastecimento com motivo, mantendo o registro no histórico.
 - Seletores de veículo, placa, peça e saída aceitam busca digitando.

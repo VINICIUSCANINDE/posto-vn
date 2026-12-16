@@ -43,7 +43,7 @@ export async function GET(req: Request) {
     for (const r of all) if (isValidFill(r) && (lastKm[r.vehicleId] ?? -1) < r.km) lastKm[r.vehicleId] = r.km;
     // O saldo do tanque usa todos os abastecimentos da empresa, inclusive os que o colaborador não vê.
     const tank = tankBalances(all);
-    const shared = ['institution', 'vehicle', 'fuel', 'fuel_in', 'workshop_part', 'workshop_in', 'workshop_plan', 'workshop_out', 'workshop_return'];
+    const shared = ['institution', 'vehicle', 'fuel', 'fuel_in', 'workshop_part', 'workshop_in', 'workshop_plan', 'workshop_out', 'workshop_return', 'workshop_order'];
     const data = all
       .filter((r) => r.kind !== 'audit' && r.kind !== 'member' && (admin || shared.includes(r.kind) || (r.kind === 'fill' && r.actorId === current.id)))
       .map((r) => r.kind === 'institution' && !admin ? { id: r.id, kind: r.kind, name: r.name }

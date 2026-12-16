@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     if (!organizationId) return fail('O acesso master usa o painel de empresas.', 403);
 
     const { action, values } = (await req.json().catch(() => ({}))) as { action?: string; values?: Rec };
-    if (!action || !['part', 'in', 'plan', 'out', 'return', 'deletePart'].includes(action) || !values || typeof values !== 'object') return fail('Operação inválida.');
+    if (!action || !['part', 'in', 'plan', 'out', 'return', 'deletePart', 'order', 'closeOrder'].includes(action) || !values || typeof values !== 'object') return fail('Operação inválida.');
     const text = (key: string) => String(values[key] ?? '').trim().slice(0, 200);
     const thousandths = (key: string) => {
       const n = Number(values[key]);
@@ -66,6 +66,51 @@ export async function POST(req: Request) {
         await tx.insert(workshopCounters).values({ id: `part:${id}`, units: 0 });
       });
       return json({ ok: true, id });
+    }
+
+    if (action === 'order') {
+      const vehicle = all.find((x) => x.kind === 'vehicle' && x.id === text('vehicleId'));
+      if (!vehicle) return fail('Selecione o veículo que chegou na oficina.');
+      const date = text('date');
+      if (!validDate(date, false)) return fail('Informe a data de entrada. Ela não pode ser futura.');
+      const problem = text('problem');
+      if (!problem) return fail('Informe o defeito ou o serviço pedido.');
+      const institution = all.find((x) => x.kind === 'institution' && x.id === vehicle.institutionId);
+      const number = await db.transaction(async (tx) => {
+        // A chave por veículo existe só enquanto a ordem está aberta e impede duas ordens abertas para o mesmo carro.
+        const free = await tx.insert(workshopCounters).values({ id: `order-open:${vehicle.id}`, units: 1 }).onConflictDoNothing().returning();
+        if (!free.length) throw new Conflict('Este veículo já tem uma ordem de serviço aberta.');
+        const [sequence] = await tx.insert(workshopCounters).values({ id: `order-seq:${organizationId}`, units: 1 })
+          .onConflictDoUpdate({ target: workshopCounters.id, set: { units: sql`${workshopCounters.units} + 1` } }).returning();
+        await tx.insert(entries).values(record({
+          number: sequence.units, status: 'open', date, problem, note: text('note'), responsible: current.name,
+          vehicleId: vehicle.id, vehicle: vehicle.name, plate: vehicle.plate, institution: institution?.name || '',
+        }));
+        return sequence.units;
+      });
+      return json({ ok: true, id, number });
+    }
+
+    // Trava a ordem até o fim da transação: concluir e lançar peça ao mesmo tempo não se atropelam.
+    const lockOpenOrder = async (tx: Pick<typeof db, 'select'>, orderId: string) => {
+      const [row] = await tx.select().from(entries)
+        .where(and(eq(entries.id, orderId), eq(entries.kind, 'workshop_order'), eq(entries.organizationId, organizationId))).for('update');
+      const order = row ? JSON.parse(row.data) as Rec : null;
+      if (order?.status !== 'open') throw new Conflict('Esta ordem de serviço não está mais aberta.');
+      return order;
+    };
+
+    if (action === 'closeOrder') {
+      const orderId = text('orderId');
+      if (!all.some((x) => x.kind === 'workshop_order' && x.id === orderId)) return fail('Ordem de serviço não encontrada.', 404);
+      await db.transaction(async (tx) => {
+        const before = await lockOpenOrder(tx, orderId);
+        const after = { ...before, status: 'done', closedDate: today(), closedAt: created, closedBy: current.name };
+        await tx.update(entries).set({ data: JSON.stringify(after) }).where(eq(entries.id, orderId));
+        await tx.delete(workshopCounters).where(eq(workshopCounters.id, `order-open:${before.vehicleId}`));
+        await tx.insert(entries).values({ id, kind: 'audit', data: JSON.stringify({ recordId: orderId, before, after }), created, actor: current.id, organizationId });
+      });
+      return json({ ok: true, id: orderId });
     }
 
     if (action === 'return') {
@@ -135,8 +180,13 @@ export async function POST(req: Request) {
       const plan = all.find((x) => x.id === planId && x.kind === 'workshop_plan');
       if (!plan || plan.partId !== part.id || plan.vehicleId !== vehicle.id) return fail('O planejamento precisa corresponder à peça e ao veículo.');
     }
-    v = { ...v, receiver, planId };
+    const orderId = text('orderId');
+    const order = orderId ? all.find((x) => x.id === orderId && x.kind === 'workshop_order') : undefined;
+    if (orderId && (!order || order.vehicleId !== vehicle.id)) return fail('A ordem de serviço precisa ser do mesmo veículo.');
+    if (order && date < order.date) return fail('A data da peça não pode ser anterior à entrada do veículo na oficina.');
+    v = { ...v, receiver, planId, ...(order ? { orderId, orderNumber: order.number } : {}) };
     await db.transaction(async (tx) => {
+      if (order) await lockOpenOrder(tx, orderId);
       const stock = await tx.update(workshopCounters).set({ units: sql`${workshopCounters.units} - ${units}` })
         .where(sql`${workshopCounters.id} = ${`part:${part.id}`} and ${workshopCounters.units} >= ${units}`).returning();
       if (!stock.length) throw new Conflict('Estoque insuficiente para essa saída.');

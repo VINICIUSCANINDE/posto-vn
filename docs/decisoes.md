@@ -13,3 +13,11 @@
 - Uma chegada de 5.000 L foi gravada como 5 L: o campo numérico lia "5.000" como cinco com três casas decimais. O campo agora lê o ponto como separador de milhar e mostra quantos litros serão gravados. Depois disso a mesma chegada foi lançada duas vezes.
 - Chegada lançada errado pode ser cancelada, com motivo, como o abastecimento: o administrador cancela qualquer chegada e o colaborador só as próprias. Nada é apagado.
 - As chegadas erradas de 12 e 13/11 ficam como estão até o dono cancelá-las pelo sistema.
+
+## 16/12/2026: ordem de serviço na Oficina
+
+- Pedido de 11/12: abrir uma ordem quando o carro chega, puxar o carro pela placa e colocar nela as peças cadastradas que ele for pegando.
+- A peça baixa do estoque ao ser lançada na ordem. A ordem só tem dois estados, aberta e concluída, e a concluída não recebe mais peças.
+- A ordem guarda número, veículo, data de entrada, defeito e peças. Mão de obra e valores ficaram de fora.
+- Administrador e colaborador usam a ordem, como no resto da Oficina.
+- Escolhas feitas na implementação, ainda sem confirmação do cliente: uma ordem aberta por veículo, sem reabrir nem cancelar.
