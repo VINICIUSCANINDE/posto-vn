@@ -63,8 +63,8 @@ try {
   };
 
   const instId = await save('institution', { name: 'OFICINA TESTE' });
-  const vehicleId = await save('vehicle', { name: 'CARRO OFICINA A', plate: 'OFC1A11', institutionId: instId });
-  const otherId = await save('vehicle', { name: 'CARRO OFICINA B', plate: 'OFC1B22', institutionId: instId });
+  const vehicleId = await save('vehicle', { name: 'CARRO OFICINA A', plate: 'OFC1A11', institutionId: instId, kmPerLiter: 10 });
+  const otherId = await save('vehicle', { name: 'CARRO OFICINA B', plate: 'OFC1B22', institutionId: instId, kmPerLiter: 10 });
 
   const partId = await create('part', { name: 'Filtro de óleo TESTE', code: 'TESTE-FO', unit: 'un', minimum: 2 });
   check((await state()).find((x) => x.id === partId).balanceUnits === 0, 'Cadastro começa com saldo zero');
@@ -115,7 +115,39 @@ try {
   await create('out', { partId: oil, vehicleId, date, quantity: 0.2, receiver: 'TESTE' });
   check((await state()).find((x) => x.id === oil).balanceUnits === 0, 'Quantidades fracionárias não deixam resíduo de arredondamento');
 
+  // Ordem de serviço
+  const orderValues = { vehicleId, date, problem: 'Troca de óleo TESTE' };
+  check((await op('order', { ...orderValues, vehicleId: 'nao-existe' })).status === 400, 'Ordem de serviço exige veículo cadastrado');
+  check((await op('order', { ...orderValues, problem: '' })).status === 400, 'Ordem de serviço exige o defeito ou serviço');
+  check((await op('order', { ...orderValues, date: '2999-01-01' })).status === 400, 'Ordem de serviço com data futura é rejeitada');
+  const opened = await Promise.all([op('order', orderValues), op('order', orderValues)]);
+  check(opened.filter((x) => x.status === 200).length === 1 && opened.filter((x) => x.status === 409).length === 1, 'O mesmo veículo não fica com duas ordens abertas');
+  const orderId = opened.find((x) => x.status === 200).data.id;
+  const order = (await state()).find((x) => x.id === orderId);
+  check(order.status === 'open' && order.plate === 'OFC1A11' && order.vehicle === 'CARRO OFICINA A', 'Ordem puxa os dados do veículo pela placa');
+  const otherOrder = await op('order', { ...orderValues, vehicleId: otherId });
+  check(otherOrder.data.number === order.number + 1, 'Ordens recebem números em sequência');
+
+  await create('in', { ...common, quantity: 5 });
+  const stockBefore = (await state()).find((x) => x.id === partId).balanceUnits;
+  const orderOut = { ...common, orderId, quantity: 2, receiver: 'Mecânico TESTE' };
+  check((await op('out', { ...orderOut, vehicleId: otherId })).status === 400, 'Peça não entra na ordem de outro veículo');
+  check((await op('out', { ...orderOut, date: '2000-01-01' })).status === 400, 'Peça não pode ter data anterior à entrada do veículo');
+  const orderOutId = await create('out', orderOut);
+  rows = await state();
+  check(rows.find((x) => x.id === orderOutId).orderNumber === order.number && rows.find((x) => x.id === partId).balanceUnits === stockBefore - 2000, 'Peça lançada na ordem fica ligada a ela e baixa o estoque');
+  check((await op('closeOrder', { orderId: 'nao-existe' })).status === 404, 'Ordem inexistente não é concluída');
+  await create('closeOrder', { orderId });
+  check((await state()).find((x) => x.id === orderId).status === 'done', 'Ordem é concluída');
+  check((await op('closeOrder', { orderId })).status === 409, 'Ordem concluída não é concluída de novo');
+  check((await op('out', orderOut)).status === 409, 'Ordem concluída não recebe mais peças');
+  check((await state()).find((x) => x.id === partId).balanceUnits === stockBefore - 2000, 'Peça recusada na ordem concluída não baixa o estoque');
+  check((await op('return', { outId: orderOutId, date, quantity: 1, returnedBy: 'TESTE' })).status === 200, 'Sobra ainda pode voltar depois da conclusão');
+  check((await op('order', orderValues)).status === 200, 'Veículo pode abrir nova ordem depois da conclusão');
+
   cookie = await signIn(colab);
+  const colabOrder = (await call('/api/data', undefined, cookie)).data.data.find((x) => x.id === otherOrder.data.id);
+  check(colabOrder?.status === 'open' && (await op('closeOrder', { orderId: otherOrder.data.id })).status === 200, 'Colaborador vê e conclui ordens de serviço');
   check((await op('in', { ...common, quantity: 1 })).status === 200, 'Colaborador também pode registrar entrada de peças');
   const view = await call('/api/data', undefined, cookie);
   check(view.data.data.some((x) => x.kind === 'workshop_part' && typeof x.balanceUnits === 'number'), 'Área do colaborador recebe saldo atualizado da Oficina');
