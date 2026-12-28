@@ -1,8 +1,6 @@
-import { ResetForm } from '../auth-screens';
+import { redirect } from 'next/navigation';
 
-export const dynamic = 'force-dynamic';
-
-export default async function Page({ searchParams }: { searchParams: Promise<{ token?: string; error?: string }> }) {
-  const { token = '', error } = await searchParams;
-  return <ResetForm token={token} invalid={Boolean(error)} />;
+// Endereço dos antigos links por e-mail; a nova senha agora é criada com o código.
+export default function Page() {
+  redirect('/esqueci-senha');
 }

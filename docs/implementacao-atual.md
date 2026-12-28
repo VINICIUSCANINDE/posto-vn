@@ -25,7 +25,7 @@ Sistema em Next.js 16 na Vercel, com banco Neon Postgres e login próprio (Bette
 2. **Convidar alguém.** Em Equipe e acessos, o administrador informa nome, e-mail e perfil. A conta é criada sem senha e o sistema mostra o link de convite, que pode ser copiado ou enviado pelo WhatsApp.
 3. **Aceite do convite.** A pessoa abre `/convite?token=…`, cria a senha e já pode entrar. O banco guarda só o hash do token. O link expira em 3 horas, deixa de valer quando é usado e é cancelado se outro for gerado para a mesma pessoa. Aceitar o convite encerra sessões anteriores da conta.
 4. **Novo link.** Para quem perdeu o convite ou precisa redefinir o acesso, a ação "Gerar link" na lista da equipe cria um novo convite.
-5. **Esqueci minha senha.** Envia um link por e-mail (Resend), válido por 1 hora. Redefinir a senha encerra as sessões abertas.
+5. **Esqueci minha senha.** Envia por e-mail (Resend) um código de 6 números, válido por 10 minutos e por até 3 tentativas; a pessoa digita o código e a nova senha na mesma tela. Sem o envio configurado em produção, a tela orienta a pedir um link ao administrador. Redefinir a senha encerra as sessões abertas.
 6. **Desativar.** Editar o membro e mudar Acesso para Desativado bloqueia o login e as chamadas à API.
 
 A situação de cada membro aparece na lista: Ativo, Convite pendente (com horário de validade), Convite expirado ou Desativado. Um administrador não consegue remover o próprio perfil de administrador.

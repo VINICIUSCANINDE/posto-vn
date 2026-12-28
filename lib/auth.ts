@@ -1,10 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
-import { admin } from 'better-auth/plugins';
+import { admin, emailOTP } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import * as schema from '../db/schema';
-import { resetPasswordEmail, sendEmail } from './email';
+import { RESET_MINUTES, resetCodeEmail, sendEmail } from './email';
 import { ac, roles } from './permissions';
 
 const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
@@ -23,10 +24,6 @@ export const auth = betterAuth({
     disableSignUp: true,
     minPasswordLength: 8,
     revokeSessionsOnPasswordReset: true,
-    resetPasswordTokenExpiresIn: 60 * 60,
-    sendResetPassword: async ({ user, url }) => {
-      await sendEmail({ to: user.email, ...resetPasswordEmail(user.name, url) });
-    },
   },
   user: {
     additionalFields: {
@@ -35,7 +32,27 @@ export const auth = betterAuth({
     },
   },
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
-  plugins: [admin({ ac, roles, defaultRole: 'attendant', adminRoles: ['master'] }), nextCookies()],
+  // O código por e-mail serve só para redefinir a senha; as outras rotas do plugin (entrar, verificar, trocar e-mail) ficam fechadas.
+  disabledPaths: [
+    '/sign-in/email-otp', '/forget-password/email-otp', '/email-otp/send-verification-otp', '/email-otp/check-verification-otp',
+    '/email-otp/verify-email', '/email-otp/request-email-change', '/email-otp/change-email',
+  ],
+  plugins: [
+    admin({ ac, roles, defaultRole: 'attendant', adminRoles: ['master'] }),
+    emailOTP({
+      otpLength: 6,
+      expiresIn: RESET_MINUTES * 60,
+      allowedAttempts: 3,
+      storeOTP: 'hashed',
+      disableSignUp: true,
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        if (type !== 'forget-password') return;
+        const [person] = await db.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.email, email));
+        if (person) await sendEmail({ to: email, ...resetCodeEmail(person.name, otp) });
+      },
+    }),
+    nextCookies(),
+  ],
 });
 
 export type Session = typeof auth.$Infer.Session;

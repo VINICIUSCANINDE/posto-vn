@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronLeft, Fuel, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, Fuel, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Input, PasswordInput } from '../components/form';
 import { Card, Headline } from '../components/brand';
 import { authClient, authErrorMessage } from '../lib/auth-client';
@@ -152,92 +152,92 @@ export function LoginForm({ perfil, needsSetup }: { perfil: Perfil; needsSetup: 
   );
 }
 
-export function ForgotForm() {
+// Duas etapas na mesma tela: pede o e-mail e depois recebe o código com a nova senha.
+export function ForgotForm({ emailReady }: { emailReady: boolean }) {
   const f = useForm();
   const [sent, setSent] = useState('');
+  const [notice, setNotice] = useState('');
+  const [done, setDone] = useState(false);
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  async function send(email: string) {
+    f.setBusy(true);
+    f.setError('');
+    setNotice('');
+    const res = await authClient.emailOtp.requestPasswordReset({ email });
+    f.setBusy(false);
+    if (res.error) { f.setError(authErrorMessage(res.error)); return false; }
+    return true;
+  }
+
+  async function ask(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     if (!f.validate(form)) return;
     const email = String(new FormData(form).get('email')).trim();
-    f.setBusy(true);
-    f.setError('');
-    const res = await authClient.requestPasswordReset({ email, redirectTo: '/redefinir-senha' });
-    f.setBusy(false);
-    if (res.error && res.error.status === 429) { f.setError(authErrorMessage(res.error)); return; }
-    setSent(email);
+    if (await send(email)) setSent(email);
   }
 
-  return (
-    <AuthShell back={{ href: '/entrar', label: 'Voltar ao login' }}>
-      {sent ? (
-        <div className="auth-done" role="status">
-          <MailCheck size={36} aria-hidden="true" />
-          <h1>Confira seu e-mail</h1>
-          <p className="auth-lead">Se houver uma conta com <strong>{sent}</strong>, enviamos um link para criar uma nova senha. O link vale por 1 hora.</p>
-          <p className="login-note">Não chegou? Confira a caixa de spam ou peça ao administrador do posto para redefinir sua senha.</p>
-        </div>
-      ) : (
-        <>
-          <Headline text="Esqueci minha senha" />
-          <p className="auth-lead">Informe o e-mail da sua conta e enviaremos um link para criar uma nova senha.</p>
-          <form className="auth-form" onSubmit={submit} noValidate>
-            <Input name="email" label="E-mail" type="email" autoComplete="email" error={f.errors.email} />
-            {f.error && <p className="notice notice-error" role="alert">{f.error}</p>}
-            <Submit busy={f.busy}>Enviar link</Submit>
-          </form>
-        </>
-      )}
-    </AuthShell>
-  );
-}
-
-export function ResetForm({ token, invalid }: { token: string; invalid: boolean }) {
-  const f = useForm();
-  const [done, setDone] = useState(false);
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  async function reset(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    if (!f.validate(form, passwordMismatch(form))) return;
+    const data = new FormData(form);
+    const otp = String(data.get('code')).replace(/\D/g, '');
+    if (!f.validate(form, { ...passwordMismatch(form), ...(otp.length === 6 ? {} : { code: 'Digite os 6 números do código.' }) })) return;
     f.setBusy(true);
     f.setError('');
-    const res = await authClient.resetPassword({ newPassword: String(new FormData(form).get('password')), token });
+    setNotice('');
+    const res = await authClient.emailOtp.resetPassword({ email: sent, otp, password: String(data.get('password')) });
     f.setBusy(false);
     if (res.error) { f.setError(authErrorMessage(res.error)); return; }
     setDone(true);
   }
 
-  if (invalid || !token) {
+  if (!emailReady) {
     return (
       <AuthShell back={{ href: '/entrar', label: 'Voltar ao login' }}>
-        <h1>Link inválido ou expirado</h1>
-        <p className="auth-lead">Os links de redefinição valem por 1 hora e só podem ser usados uma vez.</p>
-        <Link className="btn btn-primary btn-lg btn-block" href="/esqueci-senha">Pedir um novo link</Link>
+        <h1>Esqueci minha senha</h1>
+        <p className="auth-lead">O envio de código por e-mail ainda não está disponível. Peça a um administrador para abrir Equipe e acessos e usar Gerar link no seu nome. Com esse link, você cria uma nova senha.</p>
       </AuthShell>
     );
   }
-  return (
-    <AuthShell back={{ href: '/entrar', label: 'Voltar ao login' }}>
-      {done ? (
+  if (done) {
+    return (
+      <AuthShell>
         <div className="auth-done" role="status">
           <Check size={36} aria-hidden="true" />
           <h1>Senha alterada</h1>
           <p className="auth-lead">Por segurança, encerramos as sessões abertas. Entre com a nova senha.</p>
           <Link className="btn btn-primary btn-lg btn-block" href="/entrar">Ir para o login</Link>
         </div>
-      ) : (
-        <>
-          <Headline text="Crie uma nova senha" />
-          <form className="auth-form" onSubmit={submit} noValidate>
-            <PasswordInput name="password" label="Nova senha" autoComplete="new-password" error={f.errors.password} minLength={8} hint="Pelo menos 8 caracteres." />
-            <PasswordInput name="confirm" label="Confirme a nova senha" autoComplete="new-password" error={f.errors.confirm} minLength={8} />
-            {f.error && <p className="notice notice-error" role="alert">{f.error}</p>}
-            <Submit busy={f.busy}>Salvar nova senha</Submit>
-          </form>
-        </>
-      )}
+      </AuthShell>
+    );
+  }
+  if (sent) {
+    return (
+      <AuthShell back={{ href: '/entrar', label: 'Voltar ao login' }}>
+        <h1>Digite o código</h1>
+        <p className="auth-lead">Se houver uma conta com <strong>{sent}</strong>, enviamos um código de 6 números. Ele vale por 10 minutos.</p>
+        <form key="code" className="auth-form" onSubmit={reset} noValidate>
+          <Input name="code" label="Código" inputMode="numeric" autoComplete="one-time-code" maxLength={12} autoFocus error={f.errors.code} />
+          <PasswordInput name="password" label="Nova senha" autoComplete="new-password" error={f.errors.password} minLength={8} hint="Pelo menos 8 caracteres." />
+          <PasswordInput name="confirm" label="Confirme a nova senha" autoComplete="new-password" error={f.errors.confirm} minLength={8} />
+          {f.error && <p className="notice notice-error" role="alert">{f.error}</p>}
+          {notice && <p className="notice notice-success" role="status">{notice}</p>}
+          <Submit busy={f.busy}>Salvar nova senha</Submit>
+        </form>
+        <p className="login-note">Não chegou? Confira o spam. <button type="button" className="link-btn" disabled={f.busy} onClick={async () => { if (await send(sent)) setNotice('Pedimos um novo código. O anterior não vale mais.'); }}>Enviar outro código</button> <button type="button" className="link-btn" disabled={f.busy} onClick={() => { setSent(''); setNotice(''); f.setError(''); f.setErrors({}); }}>Trocar e-mail</button></p>
+      </AuthShell>
+    );
+  }
+  return (
+    <AuthShell back={{ href: '/entrar', label: 'Voltar ao login' }}>
+      <Headline text="Esqueci minha senha" />
+      <p className="auth-lead">Informe o e-mail da sua conta e enviaremos um código de 6 números para criar uma nova senha.</p>
+      <form key="email" className="auth-form" onSubmit={ask} noValidate>
+        <Input name="email" label="E-mail" type="email" autoComplete="email" error={f.errors.email} />
+        {f.error && <p className="notice notice-error" role="alert">{f.error}</p>}
+        <Submit busy={f.busy}>Enviar código</Submit>
+      </form>
     </AuthShell>
   );
 }

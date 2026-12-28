@@ -41,7 +41,7 @@ A administração busca novos registros a cada 5 segundos enquanto a aba está v
 - **Perfis:** `admin` (administrador) e `attendant` (colaborador). As permissões são sempre verificadas no servidor.
 - **Primeiro acesso:** com o banco vazio, a tela de login do administrador pede para criar a primeira conta de administrador. Depois disso, essa opção some.
 - **Novas contas:** o administrador cadastra nome, e-mail e perfil em **Equipe e acessos** e recebe um **link de convite** para enviar à pessoa (copiar ou WhatsApp). O link vale por **3 horas** e funciona **uma única vez**: quando a pessoa cria a senha, ele deixa de funcionar. Gerar um novo link cancela o anterior.
-- **Esqueci minha senha:** envia por e-mail um link válido por 1 hora. Em desenvolvimento, sem `RESEND_API_KEY`, o link aparece no terminal do servidor.
+- **Esqueci minha senha:** envia por e-mail um código de 6 números, válido por 10 minutos e por até 3 tentativas. Em produção, sem `RESEND_API_KEY` e `EMAIL_FROM`, a tela orienta a pedir um link ao administrador. Em desenvolvimento, sem `RESEND_API_KEY`, o código aparece no terminal do servidor.
 - **Desativar conta:** ao editar o membro, mude **Acesso** para "Desativado". A pessoa não consegue mais entrar.
 
 ## Ambiente de desenvolvimento
