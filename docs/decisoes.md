@@ -21,3 +21,12 @@
 - A ordem guarda número, veículo, data de entrada, defeito e peças. Mão de obra e valores ficaram de fora.
 - Administrador e colaborador usam a ordem, como no resto da Oficina.
 - Escolhas feitas na implementação, ainda sem confirmação do cliente: uma ordem aberta por veículo, sem reabrir nem cancelar.
+
+## 28/12/2026: trava contra abastecimento duplicado
+
+- Mesmo veículo, mesmo km e mesma quantidade é duplicado e não grava, em qualquer data ou combustível. Com km diferente, grava. O cancelado não conta.
+- Veículo com odômetro que não marca é lançado sempre com o mesmo km. Marcado como "Odômetro não marca" no cadastro, ele fica fora da trava.
+
+## 28/12/2026: só o combustível da garagem desconta do tanque
+
+- Diesel e gasolina são abastecidos fora da garagem; só o Diesel S10 interno desconta do tanque. Substitui a regra de 12/11, de um tanque por combustível.

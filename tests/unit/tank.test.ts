@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrivalLiters, parseLiters, tankBalance, tankBalances } from '../../lib/tank.ts';
+import { arrivalLiters, hasTank, parseLiters, tankBalance, tankBalances } from '../../lib/tank.ts';
 
 test('saldo soma as chegadas do combustível e desconta os abastecimentos do tanque', () => {
   const rows = [
@@ -102,4 +102,12 @@ test('a chegada aceita o texto digitado e lê 5.000 como cinco mil', () => {
   assert.equal(arrivalLiters('5.000'), 5000);
   assert.equal(arrivalLiters(5000), 5000);
   assert.equal(arrivalLiters('100.001'), null);
+});
+
+test('só o combustível da garagem tem tanque; sem a escolha, vale o que já recebeu chegada', () => {
+  const rows = [{ kind: 'fuel_in', fuelId: 's10', liters: 5, canceled: true }, { kind: 'fill', fuelId: 'diesel', liters: 40, tank: true }];
+  assert.equal(hasTank({ id: 's10' }, rows), true);
+  assert.equal(hasTank({ id: 'diesel' }, rows), false);
+  assert.equal(hasTank({ id: 'diesel', garage: true }, rows), true);
+  assert.equal(hasTank({ id: 's10', garage: false }, rows), false);
 });

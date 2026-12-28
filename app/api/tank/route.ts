@@ -1,8 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { entries } from '../../../db/schema';
 import { getCurrentUser, json, sameOrigin } from '../../../lib/session';
-import { arrivalLiters, tankBalance } from '../../../lib/tank';
+import { arrivalLiters, hasTank, tankBalance } from '../../../lib/tank';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +30,8 @@ export async function POST(req: Request) {
     const fuelId = text('fuelId');
     const [fuelRow] = fuelId ? await db.select().from(entries).where(and(eq(entries.id, fuelId), eq(entries.kind, 'fuel'), eq(entries.organizationId, organizationId))) : [];
     if (!fuelRow) return fail('Selecione um combustível cadastrado.');
+    const arrivals = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.kind, 'fuel_in'), eq(entries.organizationId, organizationId), sql`${entries.data}::jsonb->>'fuelId' = ${fuelId}`)).limit(1);
+    if (!hasTank({ ...JSON.parse(fuelRow.data), id: fuelId }, arrivals.map(() => ({ kind: 'fuel_in', fuelId })))) return fail('Este combustível é abastecido fora da garagem e não tem tanque. O administrador pode mudar isso em Combustíveis e preços.');
     const liters = arrivalLiters(values.liters);
     if (liters === null) return fail('Informe os litros recebidos, acima de zero, até 100.000 e com até três casas decimais.');
     const date = text('date');

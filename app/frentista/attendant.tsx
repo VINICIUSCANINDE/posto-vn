@@ -15,7 +15,8 @@ import Tank from '../tank';
 
 const DRAFT_KEY = 'controle-transporte:rascunho';
 const PAGE_SIZE = 20;
-const fresh = () => ({ vehicleId: '', fuelId: '', date: today(), liters: '', km: '', driver: '', note: '' });
+// requestId identifica o envio: tentar de novo com a mesma chave não grava outro abastecimento.
+const fresh = () => ({ requestId: crypto.randomUUID() as string, vehicleId: '', fuelId: '', date: today(), liters: '', km: '', driver: '', note: '' });
 type Draft = ReturnType<typeof fresh>;
 type View = 'home' | 'history' | 'workshop' | 'tank';
 
@@ -117,6 +118,7 @@ export default function Attendant() {
 
   const vehicles = data.filter((x) => x.kind === 'vehicle');
   const fuels = data.filter((x) => x.kind === 'fuel');
+  const garageFuels = fuels.filter((x) => x.garage);
   const institutions = data.filter((x) => x.kind === 'institution');
   const vehicle = vehicles.find((x) => x.id === form.vehicleId);
   const fuel = fuels.find((x) => x.id === form.fuelId);
@@ -175,9 +177,11 @@ export default function Attendant() {
       void load(true);
     } catch (err) {
       const re = err as RequestError;
+      // O servidor já avisou que esta chave foi usada; um novo envio é uma decisão consciente.
+      if (re.status === 409) setForm((f) => ({ ...f, requestId: crypto.randomUUID() }));
       setError({
         network: re.network,
-        message: re.network ? `${re.message} Antes de enviar de novo, confira em Meus lançamentos se este abastecimento já aparece.` : re.message,
+        message: re.network ? `${re.message} Pode salvar de novo: se este abastecimento já foi gravado, ele não será repetido.` : re.message,
       });
     } finally {
       setSaving(false);
@@ -325,14 +329,14 @@ export default function Attendant() {
                 <div className="empty empty-sm"><p>Você ainda não lançou nenhum abastecimento.</p></div>
               )}
             </Card>
-            {fuels.length > 0 && (
+            {garageFuels.length > 0 && (
               <Card className="panel">
                 <div className="panel-head">
                   <div><h2>Tanque da garagem</h2><p>Saldo por combustível e registro das chegadas</p></div>
                   <button className="link-btn" onClick={() => go('tank')}>Abrir tanque</button>
                 </div>
                 <ul className="records">
-                  {fuels.map((x) => (
+                  {garageFuels.map((x) => (
                     <li key={x.id}>
                       <div>
                         <p className="record-main">{x.name}</p>

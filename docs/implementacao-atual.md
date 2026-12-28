@@ -32,7 +32,7 @@ A situação de cada membro aparece na lista: Ativo, Convite pendente (com horá
 
 ## Tanque da garagem
 
-Tela "Tanque" no menu do administrador e da área do colaborador (no celular, o saldo aparece também no Início). Cada combustível cadastrado tem um tanque. "Registrar chegada" grava um lançamento `fuel_in` (`POST /api/tank`) com litros, data e, se quiser, fornecedor, nota e observação. Administrador e colaborador registram chegadas. O campo de litros segue o costume brasileiro ("5.000" são cinco mil litros, "12,5" são doze e meio) e mostra o valor entendido antes de salvar.
+Tela "Tanque" no menu do administrador e da área do colaborador (no celular, o saldo aparece também no Início). Só tem tanque o combustível marcado como "Tanque da garagem" em Combustíveis e preços ou, sem essa escolha, o que já recebeu alguma chegada (`hasTank`). O abastecido fora grava `tank: false`, não aparece na tela e não aceita chegada. "Registrar chegada" grava um lançamento `fuel_in` (`POST /api/tank`) com litros, data e, se quiser, fornecedor, nota e observação. Administrador e colaborador registram chegadas. O campo de litros segue o costume brasileiro ("5.000" são cinco mil litros, "12,5" são doze e meio) e mostra o valor entendido antes de salvar.
 
 Chegada não é editada, mas pode ser cancelada no histórico (`POST /api/tank` com `action: 'cancel'`), com motivo obrigatório: o administrador cancela qualquer chegada e o colaborador só as que registrou. A chegada cancelada fica riscada no histórico, com quem cancelou, quando e por quê, sai do saldo e a alteração vai para a auditoria.
 

@@ -26,7 +26,7 @@ export default function Tank({ data, user, onRefresh }: { data: Row[]; user: Row
   const [cancelError, setCancelError] = useState('');
   const lock = useRef(false);
 
-  const fuels = data.filter((x) => x.kind === 'fuel');
+  const fuels = data.filter((x) => x.kind === 'fuel' && x.garage);
   const arrivals = data.filter((x) => x.kind === 'fuel_in' && (!fuelFilter || x.fuelId === fuelFilter)).sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
   const negative = fuels.filter((x) => x.tankLiters < 0);
   const fuel = fuels.find((x) => x.id === form.fuelId);
@@ -137,15 +137,15 @@ export default function Tank({ data, user, onRefresh }: { data: Row[]; user: Row
         <Card className="panel">
           <div className="empty">
             <Cylinder size={28} aria-hidden="true" />
-            <h3>Nenhum combustível cadastrado</h3>
-            <p>A administração precisa cadastrar os combustíveis antes de registrar chegadas no tanque.</p>
+            <h3>Nenhum combustível no tanque da garagem</h3>
+            <p>A administração indica em Combustíveis e preços quais ficam no tanque da garagem.</p>
           </div>
         </Card>
       )}
 
       <Card className="panel">
         <div className="panel-head">
-          <div><h2>Chegadas de combustível</h2><p>Cada chegada soma ao tanque. Cada abastecimento novo desconta do tanque do combustível escolhido.</p></div>
+          <div><h2>Chegadas de combustível</h2><p>Cada chegada soma ao tanque. Só os combustíveis da garagem descontam do tanque; os abastecidos fora não entram.</p></div>
         </div>
         {arrivals.length ? (
           <div className="table-wrap">
