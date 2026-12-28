@@ -1,8 +1,8 @@
-// Tanque da garagem: um saldo por combustível, calculado na leitura a partir dos lançamentos.
+// Tanque da garagem: um saldo por combustível guardado nela (hasTank), calculado na leitura a partir dos lançamentos.
 // Entra o que chegou ('fuel_in') e sai o que foi abastecido com tank: true; cancelados de qualquer tipo não contam.
 // Abastecimentos antigos (sem fuelId nem tank) ficam fora da conta.
 
-type TankRow = { kind?: string; fuelId?: string; liters?: unknown; tank?: boolean; canceled?: boolean };
+type TankRow = { id?: string; garage?: boolean; kind?: string; fuelId?: string; liters?: unknown; tank?: boolean; canceled?: boolean };
 
 export const MAX_ARRIVAL_LITERS = 100000;
 
@@ -18,6 +18,10 @@ function movement(r: TankRow) {
   if (r.kind === 'fill' && r.tank === true) return -thousandths(r.liters);
   return 0;
 }
+
+// O combustível abastecido fora da garagem não tem tanque nem saldo. Sem a escolha no cadastro,
+// tem tanque o que já recebeu alguma chegada (mesmo cancelada).
+export const hasTank = (fuel: TankRow, rows: TankRow[]) => fuel.garage ?? rows.some((r) => r.kind === 'fuel_in' && r.fuelId === fuel.id);
 
 export function tankBalances(rows: TankRow[]): Record<string, number> {
   const sums: Record<string, number> = {};

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelNote, isValidFill, recalcAfterCancel } from '../../lib/fills.ts';
+import { cancelNote, isValidFill, recalcAfterCancel, checkRepeated } from '../../lib/fills.ts';
 
 const fill = (id: string, date: string, km: number, extra: Record<string, unknown> = {}) =>
   ({ id, kind: 'fill', vehicleId: 'v1', date, created: `${date}T10:00:00.000Z`, km, liters: 50, ...extra });
@@ -103,4 +103,29 @@ test('pula o seguinte que já estava cancelado e recalcula o próximo válido', 
   assert.equal(result?.id, 'd');
   assert.equal(result?.after.previousKm, 1000);
   assert.equal(result?.after.distanceKm, 1000);
+});
+
+const sent = { id: 'a', kind: 'fill', vehicleId: 'v', fuelId: 'd', fuel: 'Diesel', date: '2026-12-01', liters: 40.5, km: 1000, actorId: 'u' };
+
+test('reconhece o reenvio, o conflito de chave e o abastecimento repetido', () => {
+  assert.equal(checkRepeated([sent], 'a', sent)?.type, 'replay');
+  assert.equal(checkRepeated([sent], 'a', { ...sent, liters: 41 })?.type, 'conflict');
+  assert.equal(checkRepeated([{ ...sent, canceled: true }], 'a', sent)?.type, 'conflict');
+  assert.equal(checkRepeated([sent], 'b', { ...sent, actorId: 'outro' })?.type, 'duplicate');
+  assert.equal(checkRepeated([{ ...sent, fuelId: undefined }], 'b', sent)?.type, 'duplicate');
+  assert.equal(checkRepeated([sent], 'b', { ...sent, date: '2026-12-09' })?.type, 'duplicate');
+  assert.equal(checkRepeated([sent], 'b', { ...sent, fuelId: 's10', fuel: 'S10' })?.type, 'duplicate');
+  assert.equal(checkRepeated([sent], 'a', { ...sent, date: '2026-12-09' })?.type, 'conflict');
+});
+
+test('veículo com odômetro que não marca repete km e litros, mas não o mesmo envio', () => {
+  assert.equal(checkRepeated([sent], 'b', { ...sent, date: '2026-12-09' }, true), null);
+  assert.equal(checkRepeated([sent], 'a', sent, true)?.type, 'replay');
+});
+
+test('não confunde abastecimento diferente nem cancelado com repetido', () => {
+  for (const diff of [{ liters: 40.501 }, { km: 1001 }, { vehicleId: 'w' }]) {
+    assert.equal(checkRepeated([sent], 'b', { ...sent, ...diff }), null);
+  }
+  assert.equal(checkRepeated([{ ...sent, canceled: true }], 'b', sent), null);
 });

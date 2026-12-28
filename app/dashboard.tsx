@@ -189,8 +189,10 @@ export default function Dashboard() {
   function open(kind: Kind, row?: Row) {
     setFieldErrors({});
     setFormError('');
-    setForm(row ? { ...row, price: row.priceCents != null ? row.priceCents / 100 : undefined, ...(kind === 'member' ? { password: '', active: row.active ? 'true' : 'false' } : {}) }
-      : kind === 'fill' ? { date: today() }
+    setForm(row ? { ...row, price: row.priceCents != null ? row.priceCents / 100 : undefined, ...(kind === 'fuel' ? { garage: String(Boolean(row.garage)) } : {}), ...(kind === 'vehicle' ? { noOdometer: String(Boolean(row.noOdometer)) } : {}), ...(kind === 'member' ? { password: '', active: row.active ? 'true' : 'false' } : {}) }
+      : kind === 'fill' ? { date: today(), requestId: crypto.randomUUID() }
+      : kind === 'fuel' ? { garage: 'false' }
+      : kind === 'vehicle' ? { noOdometer: 'false' }
       : kind === 'member' ? { role: 'attendant', active: 'true' }
       : kind === 'contract' ? { start: today(), end: `${today().slice(0, 4)}-12-31` }
       : {});
@@ -221,7 +223,9 @@ export default function Dashboard() {
       if (res.invite) setInviteResult({ name: String(form.name), ...res.invite });
       else setToast(modal.id ? 'Alterações salvas.' : modal.kind === 'fill' ? 'Abastecimento lançado.' : `${SINGULAR[modal.kind][0].toUpperCase()}${SINGULAR[modal.kind].slice(1)} cadastrado.`);
     } catch (err) {
-      setFormError((err as RequestError).message);
+      const re = err as RequestError;
+      if (modal.kind === 'fill' && re.status === 409) setForm((f) => ({ ...f, requestId: crypto.randomUUID() }));
+      setFormError(re.message);
     } finally {
       setBusy(false);
     }
@@ -383,7 +387,7 @@ export default function Dashboard() {
       { label: 'Modelo', cell: (x) => <span className="strong">{x.name}</span> },
       { label: 'Instituição', cell: (x) => instById.get(x.institutionId)?.name ?? '—' },
       { label: 'Consumo esperado', num: true, cell: (x) => (x.kmPerLiter ? `${num(x.kmPerLiter, 2)} km/L` : <span className="tag tag-warn">Informar</span>) },
-      { label: 'Último km', num: true, cell: (x) => (x.lastKm != null ? `${num(x.lastKm, 0)} km` : '—') },
+      { label: 'Último km', num: true, cell: (x) => (x.lastKm != null ? `${num(x.lastKm, 0)} km${x.noOdometer ? ' (não marca)' : ''}` : '—') },
       { label: 'Abastecimentos no mês', num: true, cell: (x) => fillsPerVehicle[x.id] ?? 0 },
     ],
     person: [
@@ -400,6 +404,7 @@ export default function Dashboard() {
     ],
     fuel: [
       { label: 'Combustível', cell: (x) => <span className="strong">{x.name}</span> },
+      { label: 'Onde é abastecido', cell: (x) => (x.garage ? 'Tanque da garagem' : 'Fora da garagem') },
       { label: 'Preço por litro', num: true, cell: (x) => money(x.priceCents) },
     ],
     member: [
@@ -453,16 +458,21 @@ export default function Dashboard() {
         <Input {...bind('plate')} label="Placa" maxLength={8} autoCapitalize="characters" hint="Ex.: ABC1D23 ou ABC1234" />
         <Select {...bind('institutionId')} label="Instituição" options={toOptions(inst)} />
         <Input {...bind('kmPerLiter')} label="Consumo esperado (km/L)" type="number" min={0.5} max={100} step={0.01} inputMode="decimal" placeholder="Ex.: 10,5" />
+        <Select {...bind('noOdometer')} label="Odômetro" placeholder="" full
+          hint="Quando o odômetro não marca, o km se repete e a trava de abastecimento duplicado não vale para este veículo."
+          options={[{ value: 'false', label: 'Marca o km normalmente' }, { value: 'true', label: 'Odômetro não marca' }]} />
         <p className="hint field-full">O consumo esperado é a referência para conferir a média de cada abastecimento deste veículo.</p>
       </>}
       {(modal.kind === 'institution' || modal.kind === 'person') && <>
         <Input {...bind('document')} label={modal.kind === 'institution' ? 'CNPJ / CPF' : 'CPF / documento'} optional />
         <Input {...bind('contact')} label="Contato" optional />
       </>}
-      {modal.kind === 'fuel' && (
+      {modal.kind === 'fuel' && <>
         <Input {...bind('price')} label="Preço por litro (R$)" type="number" min={0.01} max={100} step={0.01} inputMode="decimal"
           hint="Vale para os próximos lançamentos; o histórico mantém o preço original." />
-      )}
+        <Select {...bind('garage')} label="Onde é abastecido" placeholder="" full
+          options={[{ value: 'true', label: 'Tanque da garagem — desconta do saldo' }, { value: 'false', label: 'Fora da garagem — não desconta' }]} />
+      </>}
       {modal.kind === 'member' && <>
         <Input {...bind('email')} label="E-mail de acesso" type="email" autoComplete="off" />
         <Select {...bind('role')} label="Perfil de acesso" placeholder="" full

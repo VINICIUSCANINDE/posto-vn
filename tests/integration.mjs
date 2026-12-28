@@ -71,6 +71,37 @@ try {
   check((await request({ kind: 'fill', values: { vehicleId: vehicle.id, fuelId: fuel.id, date: '2000-01-01', liters: 10, km: 5000 } })).status === 400, 'Lançamento retroativo com odômetro maior que um posterior é rejeitado');
   check((await request({ kind: 'institution', values: { name: 'Origem inválida' } }, 'https://outro.example')).status === 403, 'Requisição de outra origem é bloqueada');
 
+  const values = { vehicleId: vehicle.id, fuelId: fuel.id, date, liters: 30, km: 1050, driver: 'TESTE Repetido' };
+  const count = async () => (await request()).data.data.filter((x) => x.driver === 'TESTE Repetido').length;
+  const key = crypto.randomUUID();
+  const twice = await Promise.all([1, 2].map(() => request({ kind: 'fill', values: { ...values, requestId: key } })));
+  check(twice.every((x) => x.status === 200 && x.data.record.id === key) && await count() === 1, 'Mesmo envio simultâneo grava um só abastecimento');
+  check((await request({ kind: 'fill', values })).status === 409 && await count() === 1, 'Abastecimento igual com outra chave é recusado');
+  const yesterday = new Date(Date.now() - 10800000 - 86400000).toISOString().slice(0, 10);
+  check((await request({ kind: 'fill', values: { ...values, date: yesterday } })).status === 409 && await count() === 1, 'Mesmo km e mesma quantidade em outra data é recusado');
+  check((await request({ kind: 'fill', values: { ...values, km: 1051, driver: 'TESTE Km' } })).status === 200, 'Mesma quantidade com km diferente é aceita');
+  check((await request({ kind: 'fill', values: { ...values, liters: 31, requestId: key } })).status === 409 && await count() === 1, 'Mesma chave com outros dados é recusada');
+  const other = { ...values, km: 1060 };
+  const race = await Promise.all([1, 2, 3, 4].map(() => request({ kind: 'fill', values: { ...other, requestId: crypto.randomUUID() } })));
+  check(race.filter((x) => x.status === 200).length === 1 && race.filter((x) => x.status === 409).length === 3 && await count() === 2, 'Envios iguais ao mesmo tempo gravam um só');
+  const cancel = await fetch(origin + '/api/fill-cancel', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ id: key, reason: 'TESTE' }) });
+  check(cancel.status === 200, 'Abastecimento repetido pode ser cancelado');
+  check((await request({ kind: 'fill', values: { ...other, liters: 12 } })).status === 200, 'Litros diferentes são aceitos como outro abastecimento');
+
+  const broken = await put('vehicle', { name: 'TESTE Sem km', plate: 'TST1A24', institutionId: inst.id, kmPerLiter: 10, noOdometer: 'true' });
+  const again = () => request({ kind: 'fill', values: { ...values, vehicleId: broken.id, km: 100, driver: 'TESTE Sem km' } });
+  check((await again()).status === 200 && (await again()).status === 200, 'Veículo com odômetro que não marca pode repetir km e litros');
+  const tank = async (body) => { const res = await fetch(origin + '/api/tank', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) }); return { status: res.status, data: await res.json() }; };
+  const fuelRow = async (id) => (await request()).data.data.find((x) => x.id === id);
+  check((await fuelRow(fuel.id)).garage === false && (await fuelRow(fuel.id)).tankLiters === undefined, 'Combustível de fora da garagem não tem saldo de tanque');
+  check((await tank({ values: { fuelId: fuel.id, liters: 1000, date } })).status === 400, 'Chegada de combustível de fora da garagem é recusada');
+  const s10 = await put('fuel', { name: 'TESTE S10', price: 6, garage: 'true' });
+  check((await tank({ values: { fuelId: s10.id, liters: 1000, date } })).data.tankLiters === 1000, 'Combustível da garagem recebe chegada');
+  const inside = await request({ kind: 'fill', values: { ...values, fuelId: s10.id, liters: 100, km: 1070 } });
+  check(inside.data.record?.tankLiters === 900, 'Abastecimento na garagem desconta do tanque');
+  await put('fuel', { name: 'TESTE S10', price: 6.5 }, s10.id);
+  check((await fuelRow(s10.id)).garage === true && (await fuelRow(s10.id)).tankLiters === 900, 'Mudar só o preço mantém o tanque da garagem');
+
   cookie = await signIn(colab);
   r = await request();
   check(r.status === 200 && r.data.user.role === 'attendant', 'Perfil de colaborador reconhecido no servidor');

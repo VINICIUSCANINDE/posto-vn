@@ -74,7 +74,7 @@ Com o servidor rodando (`pnpm dev`), em outro terminal:
 
 ```sh
 pnpm test              # os dois conjuntos
-pnpm test:integracao   # login, abastecimentos e permissões (22 verificações)
+pnpm test:integracao   # login, abastecimentos e permissões (36 verificações)
 pnpm test:oficina      # estoque, planejamento, entregas e concorrência e ordens de serviço (45 verificações)
 ```
 
@@ -99,7 +99,9 @@ Pendente: verificar o domínio de envio no Resend e configurar `RESEND_API_KEY` 
 - O preço por litro e os nomes de instituição e veículo ficam gravados em cada abastecimento; mudar o cadastro depois não altera o histórico.
 - Abastecimentos não são editados nem apagados. Alterações de cadastro geram registro de auditoria.
 - Um abastecimento pode ser cancelado com motivo obrigatório: o administrador cancela qualquer um, o colaborador só os próprios. O registro continua no histórico, marcado como cancelado, e sai dos totais, do fechamento, do consumo e do tanque. A média do abastecimento seguinte do veículo é refeita.
-- Tanque da garagem: um saldo por combustível, calculado pelas chegadas registradas menos os abastecimentos válidos. O saldo pode ficar negativo; nesse caso o sistema avisa, mas não bloqueia o lançamento. Uma chegada lançada errado é cancelada com motivo e sai do saldo, sem ser apagada.
+- Um abastecimento com o mesmo veículo, odômetro e litros de outro válido é recusado, em qualquer data; com odômetro diferente é aceito. O aviso mostra quem lançou e quando. Reenviar o mesmo lançamento depois de uma queda de conexão não grava outro.
+- A trava de duplicado não vale para veículo cadastrado com "Odômetro não marca"; nele, só o reenvio do mesmo lançamento é barrado.
+- Tanque da garagem: só o combustível marcado como "Tanque da garagem" em Combustíveis e preços tem saldo; o abastecido fora não desconta. Sem essa escolha, vale o combustível que já recebeu chegada. O saldo é calculado pelas chegadas registradas menos os abastecimentos válidos. O saldo pode ficar negativo; nesse caso o sistema avisa, mas não bloqueia o lançamento. Uma chegada lançada errado é cancelada com motivo e sai do saldo, sem ser apagada.
 - O odômetro não pode ser menor que o do abastecimento anterior do veículo nem maior que o de um abastecimento posterior.
 - Sem recebimento online, nota fiscal ou integração com bombas.
 - Oficina: estoque nunca negativo, garantido por `CHECK` no banco e baixa em transação. Regras completas em `docs/03-modulo-oficina.md`.
