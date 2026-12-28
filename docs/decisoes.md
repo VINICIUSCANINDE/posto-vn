@@ -30,3 +30,7 @@
 ## 28/12/2026: só o combustível da garagem desconta do tanque
 
 - Diesel e gasolina são abastecidos fora da garagem; só o Diesel S10 interno desconta do tanque. Substitui a regra de 12/11, de um tanque por combustível.
+
+## 28/12/2026: esqueci a senha com código
+
+- "Esqueci minha senha" envia por e-mail um código de 6 números, no lugar do link.
